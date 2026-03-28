@@ -1,0 +1,121 @@
+# RattedFrog Panel - Backend Connection Guide
+
+This guide explains how to connect your own backend to the RattedFrog Panel frontend, especially when deploying to Vercel.
+
+## 1. Environment Variables
+
+When you deploy the frontend to Vercel, you need to tell it where your backend API and WebSocket server are located.
+
+You must set the following Environment Variables in your Vercel project settings:
+
+*   `VITE_API_URL`: The full URL to your backend API (e.g., `https://api.yourdomain.com/api`)
+*   `VITE_WS_URL`: The full URL to your backend WebSocket server (e.g., `wss://api.yourdomain.com`)
+
+**Local Development:**
+For local development, create a `.env` file in the root of the frontend project:
+```env
+VITE_API_URL=http://localhost:3000/api
+VITE_WS_URL=ws://localhost:3000
+```
+
+## 2. API Endpoints Required
+
+Your backend needs to implement the following REST API endpoints. All endpoints (except login) must require a valid JWT token in the `Authorization: Bearer <token>` header.
+
+### Authentication
+*   `POST /api/auth/login`
+    *   **Body:** `{ username, password }`
+    *   **Response:** `{ token: "jwt_token_here" }`
+*   `GET /api/auth/verify`
+    *   **Response:** `{ valid: true }` (Returns 200 OK if token is valid, 401 otherwise)
+
+### Server Management
+*   `GET /api/status`
+    *   **Response:** `{ status: "online" | "offline" | "starting" | "stopping", players: [], tps: 20 }`
+*   `POST /api/start`
+    *   **Response:** `{ message: "Server starting" }`
+*   `POST /api/stop`
+    *   **Response:** `{ message: "Server stopping" }`
+*   `POST /api/restart`
+    *   **Response:** `{ message: "Server restarting" }`
+*   `POST /api/command`
+    *   **Body:** `{ command: "say hello" }`
+    *   **Response:** `{ message: "Command sent" }`
+
+### System Stats
+*   `GET /api/stats`
+    *   **Response:** `{ cpu: 45.2, memory: { used: 2048, total: 4096 }, disk: [...] }`
+
+### File Management
+*   `GET /api/files?path=/`
+    *   **Response:** `[{ name: "server.properties", isDirectory: false, size: 1024, modifiedAt: "2023-10-27T..." }, ...]`
+*   `GET /api/files/read?path=/server.properties`
+    *   **Response:** `{ content: "..." }`
+*   `POST /api/files/write`
+    *   **Body:** `{ path: "/server.properties", content: "..." }`
+    *   **Response:** `{ message: "File saved" }`
+*   `POST /api/files/delete`
+    *   **Body:** `{ path: "/old_world" }`
+    *   **Response:** `{ message: "File deleted" }`
+
+### Backups
+*   `GET /api/backups`
+    *   **Response:** `[{ id: "1", name: "backup-1.zip", size: 1024000, createdAt: "..." }, ...]`
+*   `POST /api/backups/create`
+    *   **Response:** `{ message: "Backup started" }`
+*   `POST /api/backups/restore`
+    *   **Body:** `{ id: "1" }`
+    *   **Response:** `{ message: "Restore started" }`
+*   `POST /api/backups/delete`
+    *   **Body:** `{ id: "1" }`
+    *   **Response:** `{ message: "Backup deleted" }`
+
+### Settings
+*   `GET /api/settings`
+    *   **Response:** `{ ram: "2G", jarPath: "paper.jar", backupInterval: 24 }`
+*   `POST /api/settings`
+    *   **Body:** `{ ram: "4G", jarPath: "paper.jar", backupInterval: 12 }`
+    *   **Response:** `{ message: "Settings saved" }`
+
+## 3. WebSocket Events
+
+The frontend connects to the WebSocket server using `socket.io-client`. Your backend must use `socket.io` to emit these events.
+
+**Authentication:**
+The frontend sends the JWT token during the connection handshake:
+```javascript
+const socket = io(WS_URL, {
+  auth: { token: localStorage.getItem('token') }
+});
+```
+Your backend must verify this token before allowing the connection.
+
+**Events to Emit to Frontend:**
+*   `status`: Emitted when the server status changes.
+    *   **Payload:** `{ status: "online", players: [], tps: 20 }`
+*   `log`: Emitted when a new console line is generated.
+    *   **Payload:** `"[12:00:00 INFO]: Server started"` (String containing the log line, can include ANSI color codes)
+
+## 4. CORS Configuration
+
+Since your frontend will be hosted on Vercel (e.g., `https://rattedfrog-panel.vercel.app`) and your backend might be somewhere else (e.g., a VPS), you **must** configure CORS on your backend to allow requests from your Vercel domain.
+
+Example for Express.js:
+```javascript
+const cors = require('cors');
+app.use(cors({
+  origin: ['http://localhost:5173', 'https://your-vercel-app.vercel.app'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+```
+
+Make sure to configure CORS for your Socket.io server as well:
+```javascript
+const io = require('socket.io')(server, {
+  cors: {
+    origin: ['http://localhost:5173', 'https://your-vercel-app.vercel.app'],
+    methods: ["GET", "POST"]
+  }
+});
+```
